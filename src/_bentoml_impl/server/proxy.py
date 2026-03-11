@@ -52,20 +52,23 @@ def create_proxy_app(service: Service[t.Any]) -> Starlette:
     ) -> t.AsyncGenerator[dict[str, t.Any], None]:
         server_instance = get_current_service()
         assert server_instance is not None, "Current service is not initialized"
+        proxy_host = service.config.get("http", {}).get("proxy_host", "localhost")
         # Only start process for the first worker or when replicate_process is True
-        should_start_process = (
+        is_local = proxy_host in ("localhost", "127.0.0.1", "0.0.0.0")
+        should_start_process = is_local and (
             service.config.get("replicate_process", False)
             or server_context.worker_index == 1
         )
         async with contextlib.AsyncExitStack() as stack:
             proxy_port = service.config.get("http", {}).get("proxy_port", 8000)
-            proxy_url = f"http://localhost:{proxy_port}"
+            proxy_url = f"http://{proxy_host}:{proxy_port}"
             proc: Process | None = None
             if (
                 instance_client := getattr(server_instance, "client", None)
             ) is not None and isinstance(instance_client, aiohttp.ClientSession):
-                # TODO: support aiohttp client
                 client = instance_client
+                if hasattr(instance_client, "_base_url") and instance_client._base_url:
+                    proxy_url = str(instance_client._base_url)
             else:
                 client = await stack.enter_async_context(
                     aiohttp.ClientSession(
@@ -96,6 +99,7 @@ def create_proxy_app(service: Service[t.Any]) -> Starlette:
                     "Service process exited before becoming healthy, see the error above"
                 )
 
+            app.state.proxy_url = proxy_url
             app.state.client = client
             try:
                 state = {
@@ -129,7 +133,8 @@ def create_proxy_app(service: Service[t.Any]) -> Starlette:
         import yarl
         from starlette.background import BackgroundTask
 
-        url = yarl.URL.build(path=f"/{path}", query=request.url.query or None)
+        base_url = yarl.URL(app.state.proxy_url)
+        url = base_url.with_path(f"/{path}").with_query(request.url.query or None)
         client = t.cast(aiohttp.ClientSession, app.state.client)
         headers = dict(request.headers)
         headers.pop("host", None)
