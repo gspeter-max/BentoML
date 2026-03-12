@@ -14,7 +14,6 @@ See https://docs.bentoml.com/en/latest/guides/client.html for more information.
 """
 
 from __future__ import annotations
-
 from ._internal.client import AsyncClient
 from ._internal.client import Client
 from ._internal.client import SyncClient

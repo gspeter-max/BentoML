@@ -69,6 +69,10 @@ def create_proxy_app(service: Service[t.Any]) -> Starlette:
                 client = instance_client
                 if hasattr(instance_client, "_base_url") and instance_client._base_url:
                     proxy_url = str(instance_client._base_url)
+                else:
+                    raise ValueError(
+                        "Custom aiohttp.ClientSession must have a 'base_url' configured."
+                    )
             else:
                 client = await stack.enter_async_context(
                     aiohttp.ClientSession(
